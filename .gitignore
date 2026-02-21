@@ -43,3 +43,7 @@ certs/
 .codex-lb/
 
 .specstory/
+data/
+*.db-wal
+*.db-shm
+opencode.json
