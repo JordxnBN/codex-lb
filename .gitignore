@@ -47,3 +47,5 @@ data/
 *.db-wal
 *.db-shm
 opencode.json
+start-servers.bat
+start-servers-docker.bat
