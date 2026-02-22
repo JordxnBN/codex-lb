@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/accounts", label: "Accounts" },
+  { to: "/proxy-debug", label: "Proxy Debug" },
   { to: "/settings", label: "Settings" },
 ] as const;
 

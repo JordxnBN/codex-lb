@@ -1,8 +1,10 @@
 import { lazy } from "react";
-import { Settings } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Bug, Settings } from "lucide-react";
 
 import { AlertMessage } from "@/components/alert-message";
 import { LoadingOverlay } from "@/components/layout/loading-overlay";
+import { Button } from "@/components/ui/button";
 import { ApiKeysSection } from "@/features/api-keys/components/api-keys-section";
 import { AppearanceSettings } from "@/features/settings/components/appearance-settings";
 import { ImportSettings } from "@/features/settings/components/import-settings";
@@ -55,6 +57,24 @@ export function SettingsPage() {
             <ImportSettings settings={settings} busy={busy} onSave={handleSave} />
             <PasswordSettings disabled={busy} />
             <TotpSettings settings={settings} disabled={busy} onSave={handleSave} />
+            <section className="rounded-xl border bg-card p-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+                    <Bug className="h-4 w-4 text-primary" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold">Proxy Debug</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Inspect recent load-balancer selection decisions and reason codes.
+                    </p>
+                  </div>
+                </div>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/proxy-debug">Open</Link>
+                </Button>
+              </div>
+            </section>
 
             <ApiKeysSection
               apiKeyAuthEnabled={settings.apiKeyAuthEnabled}

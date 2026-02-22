@@ -13,9 +13,11 @@ import {
   createDefaultAccounts,
   createDefaultApiKeys,
   createDefaultRequestLogs,
+  createDefaultSelectionDecisions,
   createOauthCompleteResponse,
   createOauthStartResponse,
   createOauthStatusResponse,
+  createSelectionDecisionListResponse,
   createRequestLogFilterOptions,
   createRequestLogsResponse,
   type AccountSummary,
@@ -23,6 +25,7 @@ import {
   type DashboardAuthSession,
   type DashboardSettings,
   type RequestLogEntry,
+  type SelectionDecisionItem,
 } from "@/test/mocks/factories";
 
 const MODEL_OPTION_DELIMITER = ":::";
@@ -77,12 +80,14 @@ async function parseJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise
 const state: {
   accounts: AccountSummary[];
   requestLogs: RequestLogEntry[];
+  selectionDecisions: SelectionDecisionItem[];
   authSession: DashboardAuthSession;
   settings: DashboardSettings;
   apiKeys: ApiKey[];
 } = {
   accounts: createDefaultAccounts(),
   requestLogs: createDefaultRequestLogs(),
+  selectionDecisions: createDefaultSelectionDecisions(),
   authSession: createDashboardAuthSession(),
   settings: createDashboardSettings(),
   apiKeys: createDefaultApiKeys(),
@@ -231,6 +236,20 @@ export const handlers = [
   http.get("/api/request-logs/options", ({ request }) => {
     const filtered = filterRequestLogs(new URL(request.url), { includeStatuses: false });
     return HttpResponse.json(requestLogOptionsFromEntries(filtered));
+  }),
+
+  http.get("/api/proxy-debug/selections", ({ request }) => {
+    const url = new URL(request.url);
+    const outcomeFilter = url.searchParams.get("outcome");
+    const limitRaw = Number(url.searchParams.get("limit") ?? "50");
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 200) : 50;
+
+    const filtered =
+      outcomeFilter === "selected" || outcomeFilter === "no_available_account"
+        ? state.selectionDecisions.filter((entry) => entry.outcome === outcomeFilter)
+        : state.selectionDecisions;
+
+    return HttpResponse.json(createSelectionDecisionListResponse(filtered.slice(0, limit)));
   }),
 
   http.get("/api/accounts", () => {

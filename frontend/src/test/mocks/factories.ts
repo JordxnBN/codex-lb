@@ -23,6 +23,14 @@ import type {
   RequestLogsResponse,
   RequestLogFilterOptions,
 } from "@/features/dashboard/schemas";
+import {
+  SelectionDecisionItemSchema,
+  SelectionDecisionListResponseSchema,
+} from "@/features/proxy-debug/schemas";
+import type {
+  SelectionDecisionItem,
+  SelectionDecisionListResponse,
+} from "@/features/proxy-debug/schemas";
 import { AuthSessionSchema } from "@/features/auth/schemas";
 import type { AuthSession } from "@/features/auth/schemas";
 import { DashboardSettingsSchema } from "@/features/settings/schemas";
@@ -50,6 +58,8 @@ export type {
   OauthStatusResponse,
   ApiKey,
   ApiKeyCreateResponse,
+  SelectionDecisionItem,
+  SelectionDecisionListResponse,
 };
 
 const BASE_TIME = new Date("2026-01-01T12:00:00Z");
@@ -238,6 +248,63 @@ export function createRequestLogFilterOptions(
     ],
     statuses: ["ok", "rate_limit", "quota"],
     ...overrides,
+  });
+}
+
+export function createSelectionDecisionItem(
+  overrides: Partial<SelectionDecisionItem> = {},
+): SelectionDecisionItem {
+  return SelectionDecisionItemSchema.parse({
+    timestamp: offsetIso(-1),
+    requestId: "req_select_1",
+    model: "gpt-5.1",
+    outcome: "selected",
+    selectedAccountId: "acc_primary",
+    reasonCode: "selected_by_usage_rank",
+    candidateCount: 2,
+    eligibleCount: 2,
+    stickyKeyUsed: false,
+    reallocateSticky: false,
+    preferEarlierResetAccounts: false,
+    selectedPrimaryUsedPercent: 41.2,
+    selectedSecondaryUsedPercent: 63.5,
+    selectedResetAt: 1_767_232_800,
+    errorMessage: null,
+    ...overrides,
+  });
+}
+
+export function createDefaultSelectionDecisions(): SelectionDecisionItem[] {
+  return [
+    createSelectionDecisionItem(),
+    createSelectionDecisionItem({
+      timestamp: offsetIso(-2),
+      requestId: "req_select_2",
+      reasonCode: "selected_with_sticky_reuse",
+      stickyKeyUsed: true,
+      selectedAccountId: "acc_secondary",
+    }),
+    createSelectionDecisionItem({
+      timestamp: offsetIso(-3),
+      requestId: "req_select_3",
+      outcome: "no_available_account",
+      selectedAccountId: null,
+      reasonCode: "no_available_accounts",
+      candidateCount: 2,
+      eligibleCount: 0,
+      selectedPrimaryUsedPercent: null,
+      selectedSecondaryUsedPercent: null,
+      selectedResetAt: null,
+      errorMessage: "All accounts exceeded quota limits.",
+    }),
+  ];
+}
+
+export function createSelectionDecisionListResponse(
+  selections: SelectionDecisionItem[],
+): SelectionDecisionListResponse {
+  return SelectionDecisionListResponseSchema.parse({
+    selections,
   });
 }
 

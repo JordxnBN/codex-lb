@@ -21,6 +21,10 @@ const SettingsPage = lazy(async () => {
   const module = await import("@/features/settings/components/settings-page");
   return { default: module.SettingsPage };
 });
+const ProxyDebugPage = lazy(async () => {
+  const module = await import("@/features/proxy-debug/components/proxy-debug-page");
+  return { default: module.ProxyDebugPage };
+});
 
 function RouteLoadingFallback() {
   return (
@@ -79,6 +83,14 @@ export default function App() {
               element={
                 <Suspense fallback={<RouteLoadingFallback />}>
                   <SettingsPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/proxy-debug"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <ProxyDebugPage />
                 </Suspense>
               }
             />
