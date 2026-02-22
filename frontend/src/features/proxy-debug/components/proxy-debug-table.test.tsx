@@ -46,4 +46,35 @@ describe("ProxyDebugTable", () => {
     expect(screen.getByText("Selection Error Detail")).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByText(longError)).toBeInTheDocument();
   });
+
+  it("animates only newly introduced selection rows after first load", () => {
+    const initialSelections = [
+      createSelectionDecisionItem({
+        requestId: "req_select_1",
+        reasonCode: "selected_by_usage_rank",
+      }),
+    ];
+
+    const { rerender, container } = render(<ProxyDebugTable selections={initialSelections} />);
+
+    const initialRow = container.querySelector('[data-row-id="request:req_select_1"]');
+    expect(initialRow?.className).not.toContain("animate-row-new");
+
+    const nextSelections = [
+      ...initialSelections,
+      createSelectionDecisionItem({
+        requestId: "req_select_2",
+        timestamp: "2026-01-01T12:02:00+00:00",
+        reasonCode: "selected_with_sticky_reuse",
+      }),
+    ];
+
+    rerender(<ProxyDebugTable selections={nextSelections} />);
+
+    const existingRow = container.querySelector('[data-row-id="request:req_select_1"]');
+    const newRow = container.querySelector('[data-row-id="request:req_select_2"]');
+
+    expect(existingRow?.className).not.toContain("animate-row-new");
+    expect(newRow?.className).toContain("animate-row-new");
+  });
 });

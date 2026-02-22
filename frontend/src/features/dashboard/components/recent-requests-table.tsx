@@ -1,5 +1,5 @@
 import { Inbox } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,8 @@ import {
 } from "@/components/ui/table";
 import { PaginationControls } from "@/features/dashboard/components/filters/pagination-controls";
 import type { AccountSummary, RequestLog } from "@/features/dashboard/schemas";
+import { useNewRows } from "@/hooks/use-new-rows";
+import { cn } from "@/lib/utils";
 import { REQUEST_STATUS_LABELS } from "@/utils/constants";
 import {
   formatCompactNumber,
@@ -59,6 +61,8 @@ export function RecentRequestsTable({
   onOffsetChange,
 }: RecentRequestsTableProps) {
   const [viewingError, setViewingError] = useState<string | null>(null);
+  const getRequestRowId = useCallback((request: RequestLog) => request.requestId, []);
+  const newRowIds = useNewRows(requests, getRequestRowId);
 
   const accountLabelMap = useMemo(() => {
     const index = new Map<string, string>();
@@ -100,9 +104,14 @@ export function RecentRequestsTable({
               const accountLabel = accountLabelMap.get(request.accountId) ?? request.accountId;
               const errorMessage = request.errorMessage || request.errorCode || "-";
               const hasLongError = errorMessage !== "-" && errorMessage.length > 72;
+              const rowId = getRequestRowId(request);
 
               return (
-                <TableRow key={request.requestId}>
+                <TableRow
+                  key={rowId}
+                  data-row-id={rowId}
+                  className={cn(newRowIds.has(rowId) ? "animate-row-new" : undefined)}
+                >
                   <TableCell className="pl-4 align-top">
                     <div className="leading-tight">
                       <div className="text-sm font-medium">{time.time}</div>

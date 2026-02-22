@@ -165,6 +165,28 @@
   animation: fade-in-up 0.35s ease-out both;
 }
 
+@keyframes row-enter-highlight {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+    background-color: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(0);
+    background-color: color-mix(in oklch, var(--primary) 16%, transparent);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    background-color: transparent;
+  }
+}
+
+.animate-row-new {
+  animation: row-enter-highlight 1.2s ease-out;
+}
+
 .animate-delay-75 { animation-delay: 75ms; }
 .animate-delay-150 { animation-delay: 150ms; }
 .animate-delay-225 { animation-delay: 225ms; }
@@ -210,6 +232,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in-up {
+    animation: none;
+  }
+  .animate-row-new {
     animation: none;
   }
   .animate-delay-75, .animate-delay-150, .animate-delay-225, .animate-delay-300 {

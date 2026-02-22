@@ -67,4 +67,57 @@ describe("RecentRequestsTable", () => {
     render(<RecentRequestsTable {...PAGINATION_PROPS} total={0} accounts={[]} requests={[]} />);
     expect(screen.getByText("No request logs match the current filters.")).toBeInTheDocument();
   });
+
+  it("animates only newly introduced rows after first load", () => {
+    const accounts = [
+      {
+        accountId: "acc-primary",
+        email: "primary@example.com",
+        displayName: "Primary Account",
+        planType: "plus" as const,
+        status: "active" as const,
+      },
+    ];
+    const baseRequest = {
+      requestedAt: ISO,
+      accountId: "acc-primary",
+      model: "gpt-5.1",
+      status: "ok",
+      errorCode: null,
+      errorMessage: null,
+      tokens: 100,
+      cachedInputTokens: null,
+      reasoningEffort: null,
+      costUsd: 0.001,
+      latencyMs: 500,
+    };
+
+    const { rerender, container } = render(
+      <RecentRequestsTable
+        {...PAGINATION_PROPS}
+        accounts={accounts}
+        requests={[{ ...baseRequest, requestId: "req-1" }]}
+      />,
+    );
+
+    const initialRow = container.querySelector('[data-row-id="req-1"]');
+    expect(initialRow?.className).not.toContain("animate-row-new");
+
+    rerender(
+      <RecentRequestsTable
+        {...PAGINATION_PROPS}
+        accounts={accounts}
+        requests={[
+          { ...baseRequest, requestId: "req-1" },
+          { ...baseRequest, requestId: "req-2", requestedAt: "2026-01-01T12:01:00+00:00" },
+        ]}
+      />,
+    );
+
+    const existingRow = container.querySelector('[data-row-id="req-1"]');
+    const newRow = container.querySelector('[data-row-id="req-2"]');
+
+    expect(existingRow?.className).not.toContain("animate-row-new");
+    expect(newRow?.className).toContain("animate-row-new");
+  });
 });

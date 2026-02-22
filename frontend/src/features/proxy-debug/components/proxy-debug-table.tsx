@@ -1,5 +1,5 @@
 import { Inbox } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { SelectionDecisionItem } from "@/features/proxy-debug/schemas";
+import { useNewRows } from "@/hooks/use-new-rows";
+import { cn } from "@/lib/utils";
 import { formatPercentNullable, formatTimeLong, truncateText } from "@/utils/formatters";
 
 const OUTCOME_CLASS_MAP: Record<string, string> = {
@@ -57,6 +59,13 @@ export type ProxyDebugTableProps = {
 
 export function ProxyDebugTable({ selections }: ProxyDebugTableProps) {
   const [viewingError, setViewingError] = useState<string | null>(null);
+  const getSelectionRowId = useCallback((selection: SelectionDecisionItem) => {
+    if (selection.requestId) {
+      return `request:${selection.requestId}`;
+    }
+    return `fallback:${selection.timestamp}:${selection.selectedAccountId ?? "none"}:${selection.reasonCode}`;
+  }, []);
+  const newRowIds = useNewRows(selections, getSelectionRowId);
 
   if (selections.length === 0) {
     return (
@@ -88,13 +97,18 @@ export function ProxyDebugTable({ selections }: ProxyDebugTableProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {selections.map((selection, index) => {
+              {selections.map((selection) => {
                 const time = formatTimeLong(selection.timestamp);
                 const errorMessage = selection.errorMessage || "-";
                 const hasLongError = errorMessage !== "-" && errorMessage.length > 72;
+                const rowId = getSelectionRowId(selection);
 
                 return (
-                  <TableRow key={`${selection.timestamp}:${selection.requestId ?? "none"}:${index}`}>
+                  <TableRow
+                    key={rowId}
+                    data-row-id={rowId}
+                    className={cn(newRowIds.has(rowId) ? "animate-row-new" : undefined)}
+                  >
                     <TableCell className="pl-4 align-top">
                       <div className="leading-tight">
                         <div className="text-sm font-medium">{time.time}</div>
