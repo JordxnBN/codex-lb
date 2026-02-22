@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 from typing import AsyncIterator, Mapping
 
@@ -46,9 +47,10 @@ from app.modules.proxy.helpers import (
     _upstream_error_from_openai,
     _window_snapshot,
 )
-from app.modules.proxy.load_balancer import LoadBalancer
+from app.modules.proxy.load_balancer import AccountSelection, LoadBalancer
 from app.modules.proxy.rate_limit_cache import get_rate_limit_headers_cache
 from app.modules.proxy.repo_bundle import ProxyRepoFactory, ProxyRepositories
+from app.modules.proxy.selection_debug import SelectionDecisionRecord, get_selection_decision_store
 from app.modules.proxy.types import RateLimitStatusPayloadData
 from app.modules.usage.updater import UsageUpdater
 
@@ -107,6 +109,7 @@ class ProxyService:
             prefer_earlier_reset_accounts=prefer_earlier_reset,
             model=payload.model,
         )
+        self._record_selection_decision(selection=selection, request_id=get_request_id())
         account = selection.account
         if not account:
             raise ProxyResponseError(
@@ -333,6 +336,7 @@ class ProxyService:
                     prefer_earlier_reset_accounts=prefer_earlier_reset,
                     model=payload.model,
                 )
+                self._record_selection_decision(selection=selection, request_id=request_id)
                 account = selection.account
                 if not account:
                     event = response_failed_event(
@@ -675,6 +679,51 @@ class ProxyService:
             await self._load_balancer.mark_permanent_failure(account, code)
             return
         await self._load_balancer.record_error(account)
+
+    def _record_selection_decision(self, *, selection: AccountSelection, request_id: str | None) -> None:
+        debug = selection.debug
+        record = SelectionDecisionRecord(
+            timestamp=datetime.now(timezone.utc),
+            request_id=request_id,
+            model=debug.model,
+            outcome=debug.outcome,
+            selected_account_id=debug.selected_account_id,
+            reason_code=debug.reason_code,
+            candidate_count=debug.candidate_count,
+            eligible_count=debug.eligible_count,
+            sticky_key_used=debug.sticky_key_used,
+            reallocate_sticky=debug.reallocate_sticky,
+            prefer_earlier_reset_accounts=debug.prefer_earlier_reset_accounts,
+            selected_primary_used_percent=debug.selected_primary_used_percent,
+            selected_secondary_used_percent=debug.selected_secondary_used_percent,
+            selected_reset_at=debug.selected_reset_at,
+            error_message=debug.error_message,
+        )
+        get_selection_decision_store().append(record)
+        settings = get_settings()
+        if not settings.log_proxy_selection_decisions:
+            return
+        logger.info(
+            "proxy_selection_decision request_id=%s model=%s outcome=%s selected_account_id=%s "
+            "reason_code=%s candidate_count=%s eligible_count=%s sticky_key_used=%s "
+            "reallocate_sticky=%s prefer_earlier_reset_accounts=%s "
+            "selected_primary_used_percent=%s selected_secondary_used_percent=%s "
+            "selected_reset_at=%s error_message=%s",
+            record.request_id,
+            record.model,
+            record.outcome,
+            record.selected_account_id,
+            record.reason_code,
+            record.candidate_count,
+            record.eligible_count,
+            record.sticky_key_used,
+            record.reallocate_sticky,
+            record.prefer_earlier_reset_accounts,
+            record.selected_primary_used_percent,
+            record.selected_secondary_used_percent,
+            record.selected_reset_at,
+            record.error_message,
+        )
 
 
 class _RetryableStreamError(Exception):

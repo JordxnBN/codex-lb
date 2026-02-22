@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
-from typing import Iterable
+from dataclasses import dataclass, replace
+from typing import Iterable, Literal
 
 from app.core import usage as usage_core
 from app.core.balancer import (
@@ -17,9 +17,10 @@ from app.core.balancer.types import UpstreamError
 from app.core.openai.model_registry import get_model_registry
 from app.core.usage.quota import apply_usage_quota
 from app.core.usage.types import UsageWindowRow
-from app.db.models import Account, UsageHistory
+from app.db.models import Account, AccountStatus, UsageHistory
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
+from app.modules.proxy.selection_debug import SelectionOutcome
 from app.modules.proxy.sticky_repository import StickySessionsRepository
 from app.modules.usage.updater import UsageUpdater
 
@@ -37,6 +38,35 @@ class RuntimeState:
 class AccountSelection:
     account: Account | None
     error_message: str | None
+    debug: "SelectionDebugData"
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionDebugData:
+    model: str | None
+    outcome: SelectionOutcome
+    selected_account_id: str | None
+    reason_code: str
+    candidate_count: int
+    eligible_count: int
+    sticky_key_used: bool
+    reallocate_sticky: bool
+    prefer_earlier_reset_accounts: bool
+    selected_primary_used_percent: float | None
+    selected_secondary_used_percent: float | None
+    selected_reset_at: int | None
+    error_message: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _SelectionWithReason:
+    result: SelectionResult
+    reason_code: Literal[
+        "selected_by_usage_rank",
+        "selected_with_sticky_reuse",
+        "selected_with_sticky_reallocate",
+        "no_available_accounts",
+    ]
 
 
 class LoadBalancer:
@@ -54,14 +84,31 @@ class LoadBalancer:
     ) -> AccountSelection:
         selected_snapshot: Account | None = None
         error_message: str | None = None
+        debug: SelectionDebugData | None = None
         async with self._repo_factory() as repos:
             accounts = await repos.accounts.list_accounts()
             if model:
                 accounts = _filter_accounts_for_model(accounts, model)
                 if not accounts:
+                    debug = SelectionDebugData(
+                        model=model,
+                        outcome="no_available_account",
+                        selected_account_id=None,
+                        reason_code="no_available_accounts",
+                        candidate_count=0,
+                        eligible_count=0,
+                        sticky_key_used=bool(sticky_key),
+                        reallocate_sticky=reallocate_sticky,
+                        prefer_earlier_reset_accounts=prefer_earlier_reset_accounts,
+                        selected_primary_used_percent=None,
+                        selected_secondary_used_percent=None,
+                        selected_reset_at=None,
+                        error_message=f"No accounts with a plan supporting model '{model}'",
+                    )
                     return AccountSelection(
                         account=None,
-                        error_message=f"No accounts with a plan supporting model '{model}'",
+                        error_message=debug.error_message,
+                        debug=debug,
                     )
             latest_primary = await repos.usage.latest_by_account()
             updater = UsageUpdater(repos.usage, repos.accounts)
@@ -77,7 +124,10 @@ class LoadBalancer:
                 runtime=self._runtime,
             )
 
-            result = await self._select_with_stickiness(
+            candidate_count = len(states)
+            eligible_count = _count_eligible_states(states)
+
+            decision = await self._select_with_stickiness(
                 states=states,
                 account_map=account_map,
                 sticky_key=sticky_key,
@@ -85,6 +135,7 @@ class LoadBalancer:
                 prefer_earlier_reset_accounts=prefer_earlier_reset_accounts,
                 sticky_repo=repos.sticky_sessions,
             )
+            result = decision.result
             for state in states:
                 account = account_map.get(state.account_id)
                 if account:
@@ -101,12 +152,63 @@ class LoadBalancer:
                     selected.deactivation_reason = result.account.deactivation_reason
                     selected_snapshot = _clone_account(selected)
 
+            selected_state = result.account
+            debug = SelectionDebugData(
+                model=model,
+                outcome="selected" if selected_state is not None and selected_snapshot is not None else "no_available_account",
+                selected_account_id=selected_state.account_id if selected_state is not None else None,
+                reason_code=decision.reason_code if selected_state is not None else "no_available_accounts",
+                candidate_count=candidate_count,
+                eligible_count=eligible_count,
+                sticky_key_used=bool(sticky_key),
+                reallocate_sticky=reallocate_sticky,
+                prefer_earlier_reset_accounts=prefer_earlier_reset_accounts,
+                selected_primary_used_percent=selected_state.used_percent if selected_state is not None else None,
+                selected_secondary_used_percent=(
+                    selected_state.secondary_used_percent if selected_state is not None else None
+                ),
+                selected_reset_at=int(selected_state.reset_at) if selected_state and selected_state.reset_at else None,
+                error_message=result.error_message if selected_state is None else None,
+            )
+
         if selected_snapshot is None:
-            return AccountSelection(account=None, error_message=error_message)
+            if debug is None:
+                debug = SelectionDebugData(
+                    model=model,
+                    outcome="no_available_account",
+                    selected_account_id=None,
+                    reason_code="no_available_accounts",
+                    candidate_count=0,
+                    eligible_count=0,
+                    sticky_key_used=bool(sticky_key),
+                    reallocate_sticky=reallocate_sticky,
+                    prefer_earlier_reset_accounts=prefer_earlier_reset_accounts,
+                    selected_primary_used_percent=None,
+                    selected_secondary_used_percent=None,
+                    selected_reset_at=None,
+                    error_message=error_message,
+                )
+            return AccountSelection(account=None, error_message=error_message, debug=debug)
 
         runtime = self._runtime.setdefault(selected_snapshot.id, RuntimeState())
         runtime.last_selected_at = time.time()
-        return AccountSelection(account=selected_snapshot, error_message=None)
+        if debug is None:
+            debug = SelectionDebugData(
+                model=model,
+                outcome="selected",
+                selected_account_id=selected_snapshot.id,
+                reason_code="selected_by_usage_rank",
+                candidate_count=0,
+                eligible_count=0,
+                sticky_key_used=bool(sticky_key),
+                reallocate_sticky=reallocate_sticky,
+                prefer_earlier_reset_accounts=prefer_earlier_reset_accounts,
+                selected_primary_used_percent=None,
+                selected_secondary_used_percent=None,
+                selected_reset_at=None,
+                error_message=None,
+            )
+        return AccountSelection(account=selected_snapshot, error_message=None, debug=debug)
 
     async def _select_with_stickiness(
         self,
@@ -117,15 +219,24 @@ class LoadBalancer:
         reallocate_sticky: bool,
         prefer_earlier_reset_accounts: bool,
         sticky_repo: StickySessionsRepository | None,
-    ) -> SelectionResult:
+    ) -> _SelectionWithReason:
         if not sticky_key or not sticky_repo:
-            return select_account(states, prefer_earlier_reset=prefer_earlier_reset_accounts)
+            result = select_account(states, prefer_earlier_reset=prefer_earlier_reset_accounts)
+            return _SelectionWithReason(
+                result=result,
+                reason_code="selected_by_usage_rank" if result.account is not None else "no_available_accounts",
+            )
 
         if reallocate_sticky:
             chosen = select_account(states, prefer_earlier_reset=prefer_earlier_reset_accounts)
             if chosen.account is not None and chosen.account.account_id in account_map:
                 await sticky_repo.upsert(sticky_key, chosen.account.account_id)
-            return chosen
+            return _SelectionWithReason(
+                result=chosen,
+                reason_code="selected_with_sticky_reallocate"
+                if chosen.account is not None
+                else "no_available_accounts",
+            )
 
         existing = await sticky_repo.get_account_id(sticky_key)
         if existing:
@@ -135,12 +246,18 @@ class LoadBalancer:
             else:
                 pinned_result = select_account([pinned], prefer_earlier_reset=prefer_earlier_reset_accounts)
                 if pinned_result.account is not None:
-                    return pinned_result
+                    return _SelectionWithReason(
+                        result=pinned_result,
+                        reason_code="selected_with_sticky_reuse",
+                    )
 
         chosen = select_account(states, prefer_earlier_reset=prefer_earlier_reset_accounts)
         if chosen.account is not None and chosen.account.account_id in account_map:
             await sticky_repo.upsert(sticky_key, chosen.account.account_id)
-        return chosen
+        return _SelectionWithReason(
+            result=chosen,
+            reason_code="selected_by_usage_rank" if chosen.account is not None else "no_available_accounts",
+        )
 
     async def mark_rate_limit(self, account: Account, error: UpstreamError) -> None:
         state = self._state_for(account)
@@ -306,3 +423,38 @@ def _usage_entry_to_window_row(entry: UsageHistory) -> UsageWindowRow:
 def _clone_account(account: Account) -> Account:
     data = {column.name: getattr(account, column.name) for column in Account.__table__.columns}
     return Account(**data)
+
+
+def _count_eligible_states(states: Iterable[AccountState], now: float | None = None) -> int:
+    current = now if now is not None else time.time()
+    eligible_count = 0
+    for state in states:
+        candidate = replace(state)
+        if candidate.status in {AccountStatus.DEACTIVATED, AccountStatus.PAUSED}:
+            continue
+        if candidate.status == AccountStatus.RATE_LIMITED:
+            if candidate.reset_at and current >= candidate.reset_at:
+                candidate.status = AccountStatus.ACTIVE
+                candidate.error_count = 0
+                candidate.reset_at = None
+            else:
+                continue
+        if candidate.status == AccountStatus.QUOTA_EXCEEDED:
+            if candidate.reset_at and current >= candidate.reset_at:
+                candidate.status = AccountStatus.ACTIVE
+                candidate.used_percent = 0.0
+                candidate.reset_at = None
+            else:
+                continue
+        if candidate.cooldown_until and current >= candidate.cooldown_until:
+            candidate.cooldown_until = None
+            candidate.last_error_at = None
+            candidate.error_count = 0
+        if candidate.cooldown_until and current < candidate.cooldown_until:
+            continue
+        if candidate.error_count >= 3:
+            backoff = min(300, 30 * (2 ** (candidate.error_count - 3)))
+            if candidate.last_error_at and current - candidate.last_error_at < backoff:
+                continue
+        eligible_count += 1
+    return eligible_count
