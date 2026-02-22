@@ -5,6 +5,9 @@ services:
       dockerfile: Dockerfile
     env_file:
       - .env.local
+    environment:
+      CODEX_LB_DATABASE_URL: sqlite+aiosqlite:////var/lib/codex-lb/store.db
+      CODEX_LB_ENCRYPTION_KEY_FILE: /var/lib/codex-lb/encryption.key
     ports:
       - "2455:2455"
       - "1455:1455"
@@ -31,6 +34,8 @@ services:
         - action: rebuild
           path: ./Dockerfile
     restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1.5
 
   frontend:
     build:
@@ -46,6 +51,8 @@ services:
       - "5173:5173"
     environment:
       API_PROXY_TARGET: http://server:2455
+    mem_limit: 768m
+    cpus: 1.0
     develop:
       watch:
         - action: sync
@@ -61,3 +68,4 @@ services:
 volumes:
   codex-lb-data:
     name: codex-lb-data
+

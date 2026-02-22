@@ -11,6 +11,7 @@ BASE_DIR = Path(__file__).resolve().parents[3]
 
 DOCKER_DATA_DIR = Path("/var/lib/codex-lb")
 DOCKER_CALLBACK_HOST = "0.0.0.0"
+LEGACY_CONTAINER_DATA_DIR = Path("/home/app/.codex-lb")
 
 
 def _in_container() -> bool:
@@ -21,6 +22,19 @@ def _default_home_dir() -> Path:
     if _in_container():
         return DOCKER_DATA_DIR
     return Path.home() / ".codex-lb"
+
+
+def _normalize_container_data_path(path: Path) -> Path:
+    resolved = path.expanduser()
+    if not _in_container():
+        return resolved
+
+    try:
+        relative = resolved.relative_to(LEGACY_CONTAINER_DATA_DIR)
+    except ValueError:
+        return resolved
+
+    return DOCKER_DATA_DIR / relative
 
 
 def _default_oauth_callback_host() -> str:
@@ -84,17 +98,17 @@ class Settings(BaseSettings):
         for prefix in ("sqlite+aiosqlite:///", "sqlite:///"):
             if value.startswith(prefix):
                 path = value[len(prefix) :]
-                if path.startswith("~"):
-                    return f"{prefix}{Path(path).expanduser()}"
+                normalized = _normalize_container_data_path(Path(path))
+                return f"{prefix}{normalized}"
         return value
 
     @field_validator("encryption_key_file", mode="before")
     @classmethod
     def _expand_encryption_key_file(cls, value: str | Path) -> Path:
         if isinstance(value, Path):
-            return value.expanduser()
+            return _normalize_container_data_path(value)
         if isinstance(value, str):
-            return Path(value).expanduser()
+            return _normalize_container_data_path(Path(value))
         raise TypeError("encryption_key_file must be a path")
 
     @field_validator("image_inline_allowed_hosts", mode="before")
